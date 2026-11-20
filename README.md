@@ -7,6 +7,7 @@ Template d'API REST Rust prête pour la production — Axum 0.8 · Diesel 2.4 as
 
 > Ce README s'adresse aux développeurs. Les conventions détaillées à l'usage des agents IA
 > (recettes pas à pas, pièges, règles strictes) sont dans [`AGENTS.md`](AGENTS.md).
+> Projet créé avec l'ancienne version du template (`src/core`, `src/infra`, `src/launch`) : voir [`MIGRATION.md`](MIGRATION.md).
 
 ---
 

@@ -3,6 +3,7 @@
 Instructions pour les agents IA qui travaillent sur ce dépôt. Le `README.md` s'adresse aux développeurs
 (démarrage, endpoints, exploitation, CI) ; ce fichier contient les règles et recettes pour modifier le code
 correctement du premier coup. En cas de doute, le code fait foi.
+Migration d'un projet créé avec l'ancienne version du template : [`MIGRATION.md`](MIGRATION.md).
 
 API REST Rust : **Axum 0.8 · Diesel 2.4 + diesel-async (PostgreSQL 18) · utoipa (OpenAPI) · JWT**.
 Edition 2024, MSRV `rust-version = "1.89"` (`Cargo.toml`).
