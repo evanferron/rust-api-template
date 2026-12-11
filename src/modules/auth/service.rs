@@ -18,13 +18,6 @@ pub async fn register(
     conn: &mut AsyncPgConnection,
     payload: RegisterRequest,
 ) -> Result<RegisterResponse, ApiError> {
-    if UserRepository::find_by_email(conn, &payload.email)
-        .await?
-        .is_some()
-    {
-        return Err(ErrorCode::EmailAlreadyUsed.into());
-    }
-
     let hashed_password = hash_password(&payload.password).await?;
     let new_user = NewUser {
         email: payload.email,
@@ -32,7 +25,11 @@ pub async fn register(
         first_name: payload.first_name,
         last_name: payload.last_name,
     };
-    let user = UserRepository::create(conn, new_user).await?;
+    // L'unicité de l'email est garantie par la base (pas de SELECT préalable : pas de course
+    // entre deux inscriptions simultanées) ; la violation devient EMAIL_ALREADY_USED.
+    let user = UserRepository::create(conn, new_user).await.map_err(|e| {
+        e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed)
+    })?;
     Ok(RegisterResponse::from(user))
 }
 

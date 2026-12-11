@@ -167,6 +167,10 @@ let file = std::fs::read(path).map_err(ApiError::internal)?; // 500 : cause logg
 ```
 
 - Les erreurs Diesel, du pool et de `validator` se convertissent avec `?`.
+- **Unicité** : ne pas vérifier par un `SELECT` avant d'insérer (course entre deux requêtes). Laisser la
+  contrainte `UNIQUE` agir et traduire sa violation (sinon `409 CONFLICT` générique) :
+  `.map_err(|e| e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed))`.
+  Le nom de la contrainte est une constante du repository, vérifiée par un test dans `tests/repository.rs`.
 - Ne jamais mettre d'information interne (SQL, chemin, message d'une lib) dans `with_detail`.
 - Pas de `unwrap()` / `expect()` hors tests et démarrage.
 - Codes HTTP : validation → 422 `VALIDATION_FAILED`, JSON mal formé → 400, ressource absente → 404 `<X>_NOT_FOUND`.

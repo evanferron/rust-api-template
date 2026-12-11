@@ -37,13 +37,6 @@ pub async fn update(
         .await?
         .ok_or(ErrorCode::UserNotFound)?;
 
-    if let Some(email) = &payload.email
-        && email != &user.email
-        && UserRepository::find_by_email(conn, email).await?.is_some()
-    {
-        return Err(ErrorCode::EmailAlreadyUsed.into());
-    }
-
     // La présence de current_password quand new_password est fourni
     // est garantie par la validation du DTO (validate_password_change).
     let new_password = match (&payload.new_password, &payload.current_password) {
@@ -62,9 +55,13 @@ pub async fn update(
         last_name: payload.last_name,
         password: new_password,
     };
+    // Email déjà pris par un autre compte : garanti par la base (voir auth::service::register)
     UserRepository::update(conn, id, changeset)
         .await
         .map(UserResponse::from)
+        .map_err(|e| {
+            e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed)
+        })
 }
 
 /// Supprime le compte `id`. Seul l'utilisateur lui-même (`actor_id`) peut le faire.
