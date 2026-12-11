@@ -7,6 +7,7 @@ Template d'API REST Rust prête pour la production — Axum 0.8 · Diesel 2.4 as
 
 > Ce README s'adresse aux développeurs. Les conventions détaillées à l'usage des agents IA
 > (recettes pas à pas, pièges, règles strictes) sont dans [`AGENTS.md`](AGENTS.md).
+> Projet créé avec l'ancienne version du template (`src/core`, `src/infra`, `src/launch`) : voir [`MIGRATION.md`](MIGRATION.md).
 
 ---
 
@@ -103,7 +104,19 @@ avec la liste de toutes les erreurs.
 | Traçabilité | `x-request-id` repris s'il est fourni, sinon généré ; présent dans les logs, l'en-tête de réponse et les erreurs |
 | Rate limiting | `RATE_LIMIT_RPM` par utilisateur (ou IP si anonyme) sur toute l'API · `RATE_LIMIT_AUTH_RPM` par IP sur register / login / refresh · 429 avec `Retry-After` |
 | Reverse proxy | `TRUST_PROXY=true` pour lire l'IP client dans `X-Forwarded-For` (uniquement si l'API n'est joignable que via le proxy) |
-| Docker | image multi-stage, utilisateur non root, `HEALTHCHECK` sur `/api/health/live`, migrations embarquées dans le binaire |
+| Docker | image multi-stage, utilisateur non root, `HEALTHCHECK` sur `/api/health/live`, migrations embarquées dans le binaire, appliquées au démarrage sous verrou PostgreSQL (plusieurs instances peuvent démarrer en même temps) |
+
+**Limites du rate limiting.** Les compteurs sont en mémoire, dans chaque processus :
+
+- **plusieurs instances** : chacune compte séparément, la limite réelle est multipliée par le nombre d'instances
+  (3 instances à `RATE_LIMIT_AUTH_RPM=10` → environ 30 tentatives de connexion par minute et par IP) ;
+- **redémarrage** : les compteurs repartent de zéro ;
+- **derrière un reverse proxy sans `TRUST_PROXY=true`** : toutes les requêtes semblent venir de l'IP du proxy,
+  tous les clients partagent alors le même quota (une poignée de connexions par minute bloque tout le monde).
+
+Avec une seule instance, c'est suffisant. Au-delà, déplacer la limite vers le reverse proxy ou l'API gateway
+(nginx, Traefik, ingress…) ou vers un stockage partagé (Redis) ; le middleware `common/middlewares/rate_limit.rs`
+reste alors utile comme seconde barrière par instance.
 
 ---
 
@@ -175,7 +188,7 @@ flowchart TD
         error["<b>error.rs</b><br/>ApiError · ErrorCode (error_codes!)<br/>réponses RFC 9457"]
         extract["<b>extract.rs</b><br/>AuthUser · ValidatedJson/Query/Path · UuidParam"]
         jwt["<b>jwt.rs</b><br/>Claims · create/verify token · bearer_token"]
-        password["<b>password.rs</b><br/>hash_password · verify_password (bcrypt)"]
+        password["<b>password.rs</b><br/>hash_password · verify_password(_or_dummy) · validate_password (bcrypt)"]
         pagination["<b>pagination.rs</b><br/>PaginationQuery · PaginationParams · PaginatedResponse"]
         state["<b>state.rs</b><br/>AppState : pool, config,<br/>rate limiters, shutting_down"]
         mw["<b>middlewares/</b><br/>rate_limit (global + AuthRateLimit) · request_id"]
@@ -296,6 +309,7 @@ cargo llvm-cov --html                # idem avec rapport de couverture (ou .\scr
 | Unitaires | `#[cfg(test)] mod tests` dans chaque fichier |
 | Repository générique | `tests/repository.rs` (transactions annulées : aucune donnée persistée) |
 | Sondes de santé | `tests/health.rs` |
+| Migrations simultanées (plusieurs instances) | `tests/migrations.rs` |
 | E2E | `tests/features/*.feature` (Gherkin, en français) + `tests/steps/` (Cucumber), base réinitialisée à chaque scénario |
 
 Les tests appliquent eux-mêmes les migrations et utilisent le même router que la production (`build_app`).

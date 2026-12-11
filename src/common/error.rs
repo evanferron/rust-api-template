@@ -193,6 +193,41 @@ impl ApiError {
         self
     }
 
+    /// Remplace le code par `code` si l'erreur vient de la violation de la contrainte d'unicité
+    /// `constraint` (nom PostgreSQL, ex. `users_email_key`). Sinon l'erreur est inchangée.
+    ///
+    /// Laisser la base garantir l'unicité plutôt que vérifier avant d'insérer : une seule requête,
+    /// et pas de course entre deux requêtes simultanées.
+    ///
+    /// ```rust,ignore
+    /// UserRepository::create(conn, new_user).await.map_err(|e| {
+    ///     e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed)
+    /// })?;
+    /// ```
+    pub fn on_unique_violation(self, constraint: &str, code: ErrorCode) -> Self {
+        let violated = self
+            .source
+            .as_deref()
+            .and_then(|source| source.downcast_ref::<DieselError>())
+            .is_some_and(|err| {
+                matches!(
+                    err,
+                    DieselError::DatabaseError(DatabaseErrorKind::UniqueViolation, info)
+                        if info.constraint_name() == Some(constraint)
+                )
+            });
+
+        if violated {
+            Self {
+                code,
+                detail: None,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
     pub fn code(&self) -> ErrorCode {
         self.code
     }
@@ -536,17 +571,48 @@ mod tests {
     fn diesel_unique_violation_maps_to_conflict_without_leaking() {
         let err = ApiError::from(DieselError::DatabaseError(
             DatabaseErrorKind::UniqueViolation,
-            Box::new(TestDbError("duplicate key value violates users_email_key")),
+            Box::new(TestDbError(
+                "duplicate key value violates users_email_key",
+                None,
+            )),
         ));
         assert_eq!(err.code(), ErrorCode::Conflict);
         assert!(!err.detail().contains("users_email_key"));
+    }
+
+    fn unique_violation(constraint: &'static str) -> ApiError {
+        ApiError::from(DieselError::DatabaseError(
+            DatabaseErrorKind::UniqueViolation,
+            Box::new(TestDbError("duplicate key", Some(constraint))),
+        ))
+    }
+
+    #[test]
+    fn unique_violation_of_the_given_constraint_is_mapped() {
+        let err = unique_violation("users_email_key")
+            .on_unique_violation("users_email_key", ErrorCode::EmailAlreadyUsed);
+        assert_eq!(err.code(), ErrorCode::EmailAlreadyUsed);
+        assert_eq!(err.detail(), ErrorCode::EmailAlreadyUsed.message());
+        // La cause reste disponible pour les logs
+        assert!(std::error::Error::source(&err).is_some());
+    }
+
+    #[test]
+    fn other_errors_are_not_mapped_as_unique_violations() {
+        let other_constraint = unique_violation("users_username_key")
+            .on_unique_violation("users_email_key", ErrorCode::EmailAlreadyUsed);
+        assert_eq!(other_constraint.code(), ErrorCode::Conflict);
+
+        let not_a_violation = ApiError::from(DieselError::NotFound)
+            .on_unique_violation("users_email_key", ErrorCode::EmailAlreadyUsed);
+        assert_eq!(not_a_violation.code(), ErrorCode::NotFound);
     }
 
     #[test]
     fn other_diesel_errors_are_internal() {
         let err = ApiError::from(DieselError::DatabaseError(
             DatabaseErrorKind::CheckViolation,
-            Box::new(TestDbError("check failed")),
+            Box::new(TestDbError("check failed", None)),
         ));
         assert_eq!(err.code(), ErrorCode::Internal);
         assert!(std::error::Error::source(&err).is_some());
@@ -568,7 +634,8 @@ mod tests {
         assert_eq!(err.code(), ErrorCode::RequestTimeout);
     }
 
-    struct TestDbError(&'static str);
+    /// Erreur PostgreSQL simulée : message et nom de contrainte éventuel.
+    struct TestDbError(&'static str, Option<&'static str>);
 
     impl DatabaseErrorInformation for TestDbError {
         fn message(&self) -> &str {
@@ -587,7 +654,7 @@ mod tests {
             None
         }
         fn constraint_name(&self) -> Option<&str> {
-            None
+            self.1
         }
         fn statement_position(&self) -> Option<i32> {
             None

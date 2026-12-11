@@ -346,3 +346,31 @@ async fn soft_delete_hides_then_restore_shows() {
             .unwrap()
     );
 }
+
+// ---------------------------------------------------------------------------
+// Contraintes
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn duplicate_email_violates_the_declared_constraint() {
+    use api::common::error::ErrorCode;
+
+    let mut conn = test_conn().await;
+    let user = seed_user(&mut conn).await;
+
+    let err = UserRepository::create(
+        &mut conn,
+        NewUser {
+            email: user.email,
+            password: "hash".to_string(),
+            first_name: "Other".to_string(),
+            last_name: "User".to_string(),
+        },
+    )
+    .await
+    .unwrap_err()
+    .on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed);
+
+    // Échoue si la contrainte est renommée sans mettre à jour UserRepository::EMAIL_UNIQUE
+    assert_eq!(err.code(), ErrorCode::EmailAlreadyUsed);
+}

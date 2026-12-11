@@ -3,6 +3,7 @@
 Instructions pour les agents IA qui travaillent sur ce dépôt. Le `README.md` s'adresse aux développeurs
 (démarrage, endpoints, exploitation, CI) ; ce fichier contient les règles et recettes pour modifier le code
 correctement du premier coup. En cas de doute, le code fait foi.
+Migration d'un projet créé avec l'ancienne version du template : [`MIGRATION.md`](MIGRATION.md).
 
 API REST Rust : **Axum 0.8 · Diesel 2.4 + diesel-async (PostgreSQL 18) · utoipa (OpenAPI) · JWT**.
 Edition 2024, MSRV `rust-version = "1.89"` (`Cargo.toml`).
@@ -166,6 +167,10 @@ let file = std::fs::read(path).map_err(ApiError::internal)?; // 500 : cause logg
 ```
 
 - Les erreurs Diesel, du pool et de `validator` se convertissent avec `?`.
+- **Unicité** : ne pas vérifier par un `SELECT` avant d'insérer (course entre deux requêtes). Laisser la
+  contrainte `UNIQUE` agir et traduire sa violation (sinon `409 CONFLICT` générique) :
+  `.map_err(|e| e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed))`.
+  Le nom de la contrainte est une constante du repository, vérifiée par un test dans `tests/repository.rs`.
 - Ne jamais mettre d'information interne (SQL, chemin, message d'une lib) dans `with_detail`.
 - Pas de `unwrap()` / `expect()` hors tests et démarrage.
 - Codes HTTP : validation → 422 `VALIDATION_FAILED`, JSON mal formé → 400, ressource absente → 404 `<X>_NOT_FOUND`.
@@ -178,7 +183,11 @@ let file = std::fs::read(path).map_err(ApiError::internal)?; // 500 : cause logg
 - **Propriété** : vérifier dans le service (jamais dans le handler) et renvoyer `ErrorCode::Forbidden` :
   `ensure_owner` dans `post/service.rs`, `ensure_self` dans `user/service.rs`.
 - **Mots de passe** : `common::password::{hash_password, verify_password}` (bcrypt hors du runtime async,
-  coût réduit en debug). Ne pas appeler `bcrypt` directement.
+  coût réduit en debug). Ne pas appeler `bcrypt` directement. Tout nouveau mot de passe est validé par
+  `#[validate(custom(function = "crate::common::password::validate_password"))]` (8 caractères minimum,
+  71 octets maximum : bcrypt tronquerait au-delà).
+  Compte recherché par un identifiant du client (login) : `verify_password_or_dummy(password, user.map(…))`,
+  qui prend le même temps que le compte existe ou non (pas d'énumération des emails par le temps de réponse).
 - **Rate limit strict** : ajouter `_: AuthRateLimit` en premier paramètre d'un handler sensible (limite par IP,
   `RATE_LIMIT_AUTH_RPM`) ; la limite globale (`RATE_LIMIT_RPM`) s'applique déjà à toute l'API.
 - **Validation** : DTO avec `#[derive(Validate)]` + `#[serde(deny_unknown_fields)]`, extrait via
@@ -209,6 +218,7 @@ Ne jamais lire `std::env::var` ailleurs que dans `config.rs`.
 | Unitaires | `#[cfg(test)] mod tests` dans le fichier | non |
 | Repository | `tests/repository.rs` | transaction annulée (`test_conn()`), parallélisable |
 | Santé | `tests/health.rs` | router complet via `common::test_state()` |
+| Migrations | `tests/migrations.rs` | vidée (migrations parallèles, verrou consultatif) |
 
 Helpers partagés : `tests/common/mod.rs` (`get_test_app`, `test_state`, `test_pool`, `test_config`, `test_db_url`,
 `reset_db`). Un fichier de `tests/` qui n'en utilise qu'une partie déclare `#[allow(dead_code)] mod common;`.

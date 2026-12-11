@@ -22,6 +22,10 @@ crate::impl_paginate!(UserRepository, User, crate::db::schema::users, created_at
 // ---------------------------------------------------------------------------
 
 impl UserRepository {
+    /// Contrainte d'unicité de `users.email` (nom généré par PostgreSQL pour `email … UNIQUE`).
+    /// Voir `ApiError::on_unique_violation`.
+    pub const EMAIL_UNIQUE: &str = "users_email_key";
+
     pub async fn find_by_email(
         conn: &mut AsyncPgConnection,
         email: &str,

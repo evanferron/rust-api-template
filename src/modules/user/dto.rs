@@ -63,12 +63,8 @@ pub struct UpdateUserRequest {
     ))]
     pub last_name: Option<String>,
 
-    /// Nouveau mot de passe — requiert current_password
-    #[validate(length(
-        min = 8,
-        max = 100,
-        message = "Password must be between 8 and 100 characters"
-    ))]
+    /// Nouveau mot de passe (8 caractères minimum, 71 octets maximum) — requiert current_password
+    #[validate(custom(function = "crate::common::password::validate_password"))]
     pub new_password: Option<String>,
 
     /// Mot de passe actuel — requis si new_password est fourni

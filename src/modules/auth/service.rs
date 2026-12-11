@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::common::error::{ApiError, ErrorCode};
 use crate::common::jwt::{create_token, verify_token};
-use crate::common::password::{hash_password, verify_password};
+use crate::common::password::{hash_password, verify_password_or_dummy};
 use crate::config::Config;
 use crate::db::repository::prelude::*;
 use crate::db::user::model::NewUser;
@@ -18,13 +18,6 @@ pub async fn register(
     conn: &mut AsyncPgConnection,
     payload: RegisterRequest,
 ) -> Result<RegisterResponse, ApiError> {
-    if UserRepository::find_by_email(conn, &payload.email)
-        .await?
-        .is_some()
-    {
-        return Err(ErrorCode::EmailAlreadyUsed.into());
-    }
-
     let hashed_password = hash_password(&payload.password).await?;
     let new_user = NewUser {
         email: payload.email,
@@ -32,7 +25,11 @@ pub async fn register(
         first_name: payload.first_name,
         last_name: payload.last_name,
     };
-    let user = UserRepository::create(conn, new_user).await?;
+    // L'unicité de l'email est garantie par la base (pas de SELECT préalable : pas de course
+    // entre deux inscriptions simultanées) ; la violation devient EMAIL_ALREADY_USED.
+    let user = UserRepository::create(conn, new_user).await.map_err(|e| {
+        e.on_unique_violation(UserRepository::EMAIL_UNIQUE, ErrorCode::EmailAlreadyUsed)
+    })?;
     Ok(RegisterResponse::from(user))
 }
 
@@ -47,13 +44,15 @@ pub async fn login(
     config: &Config,
     payload: LoginRequest,
 ) -> Result<(TokenResponse, String), ApiError> {
-    let user = UserRepository::find_by_email(conn, &payload.email)
-        .await?
-        .ok_or(ErrorCode::InvalidCredentials)?;
+    let user = UserRepository::find_by_email(conn, &payload.email).await?;
 
-    if !verify_password(&payload.password, &user.password).await? {
+    // Le mot de passe est vérifié même si l'email est inconnu (contre un hash factice) :
+    // le temps de réponse ne révèle pas si un compte existe.
+    let hash = user.as_ref().map(|u| u.password.as_str());
+    if !verify_password_or_dummy(&payload.password, hash).await? {
         return Err(ErrorCode::InvalidCredentials.into());
     }
+    let user = user.ok_or(ErrorCode::InvalidCredentials)?; // toujours présent ici
 
     issue_tokens(config, user.id)
 }
