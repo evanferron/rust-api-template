@@ -182,6 +182,8 @@ let file = std::fs::read(path).map_err(ApiError::internal)?; // 500 : cause logg
   coût réduit en debug). Ne pas appeler `bcrypt` directement. Tout nouveau mot de passe est validé par
   `#[validate(custom(function = "crate::common::password::validate_password"))]` (8 caractères minimum,
   71 octets maximum : bcrypt tronquerait au-delà).
+  Compte recherché par un identifiant du client (login) : `verify_password_or_dummy(password, user.map(…))`,
+  qui prend le même temps que le compte existe ou non (pas d'énumération des emails par le temps de réponse).
 - **Rate limit strict** : ajouter `_: AuthRateLimit` en premier paramètre d'un handler sensible (limite par IP,
   `RATE_LIMIT_AUTH_RPM`) ; la limite globale (`RATE_LIMIT_RPM`) s'applique déjà à toute l'API.
 - **Validation** : DTO avec `#[derive(Validate)]` + `#[serde(deny_unknown_fields)]`, extrait via

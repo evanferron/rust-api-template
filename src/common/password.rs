@@ -8,6 +8,7 @@
 //! ([`validate_password`]) et le hachage refuse toute entrée qui serait tronquée.
 
 use std::borrow::Cow;
+use std::sync::LazyLock;
 
 use validator::ValidationError;
 
@@ -44,12 +45,19 @@ fn invalid(message: String) -> ValidationError {
     ValidationError::new("password_length").with_message(Cow::Owned(message))
 }
 
+/// Coût bcrypt : réduit en debug pour accélérer les tests.
+const COST: u32 = if cfg!(debug_assertions) { 4 } else { 12 };
+
+/// Hash de référence pour [`verify_password_or_dummy`], calculé une seule fois au premier appel
+/// (au même coût que les vrais hashs : la vérification prend le même temps).
+static DUMMY_HASH: LazyLock<Option<String>> =
+    LazyLock::new(|| bcrypt::hash("dummy password, never matches", COST).ok());
+
 /// Hache un mot de passe. Erreur interne si le mot de passe dépasse [`MAX_PASSWORD_BYTES`]
 /// (filet de sécurité : la validation du DTO doit l'avoir refusé avant).
 pub async fn hash_password(password: &str) -> Result<String, ApiError> {
     let password = password.to_string();
-    let cost = if cfg!(debug_assertions) { 4 } else { 12 };
-    tokio::task::spawn_blocking(move || bcrypt::non_truncating_hash(&password, cost))
+    tokio::task::spawn_blocking(move || bcrypt::non_truncating_hash(&password, COST))
         .await
         .map_err(ApiError::internal)?
         .map_err(ApiError::internal)
@@ -70,6 +78,37 @@ pub async fn verify_password(password: &str, hash: &str) -> Result<bool, ApiErro
         .await
         .map_err(ApiError::internal)?
         .map_err(ApiError::internal)
+}
+
+/// Comme [`verify_password`], mais accepte un compte absent (`hash = None`) : le mot de passe est
+/// alors comparé à un hash factice et le résultat est `false`.
+///
+/// À utiliser quand le compte est recherché par un identifiant fourni par le client (login) :
+/// la réponse prend le même temps que le compte existe ou non, ce qui empêche de deviner
+/// les emails inscrits en mesurant le temps de réponse.
+pub async fn verify_password_or_dummy(
+    password: &str,
+    hash: Option<&str>,
+) -> Result<bool, ApiError> {
+    match hash {
+        Some(hash) => verify_password(password, hash).await,
+        None => {
+            if password.len() > MAX_PASSWORD_BYTES {
+                return Ok(false); // même court-circuit que verify_password
+            }
+            let password = password.to_string();
+            // Dans le thread bloquant : le calcul initial du hash factice ne bloque pas le runtime
+            tokio::task::spawn_blocking(move || {
+                if let Some(dummy) = DUMMY_HASH.as_deref() {
+                    // Le résultat est ignoré : seul compte le temps passé
+                    let _ = bcrypt::verify(&password, dummy);
+                }
+            })
+            .await
+            .map_err(ApiError::internal)?;
+            Ok(false)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -111,6 +150,28 @@ mod tests {
             ErrorCode::Internal
         );
         assert!(!verify_password(&longer, &hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn verify_or_dummy_matches_only_an_existing_hash() {
+        let hash = hash_password("S3cur3P@ssword").await.unwrap();
+        assert!(
+            verify_password_or_dummy("S3cur3P@ssword", Some(&hash))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !verify_password_or_dummy("wrong", Some(&hash))
+                .await
+                .unwrap()
+        );
+        // Compte absent : jamais de correspondance, même avec le mot de passe du hash factice
+        assert!(
+            !verify_password_or_dummy("dummy password, never matches", None)
+                .await
+                .unwrap()
+        );
+        assert!(DUMMY_HASH.is_some());
     }
 
     #[test]

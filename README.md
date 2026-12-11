@@ -176,7 +176,7 @@ flowchart TD
         error["<b>error.rs</b><br/>ApiError · ErrorCode (error_codes!)<br/>réponses RFC 9457"]
         extract["<b>extract.rs</b><br/>AuthUser · ValidatedJson/Query/Path · UuidParam"]
         jwt["<b>jwt.rs</b><br/>Claims · create/verify token · bearer_token"]
-        password["<b>password.rs</b><br/>hash_password · verify_password (bcrypt)"]
+        password["<b>password.rs</b><br/>hash_password · verify_password(_or_dummy) · validate_password (bcrypt)"]
         pagination["<b>pagination.rs</b><br/>PaginationQuery · PaginationParams · PaginatedResponse"]
         state["<b>state.rs</b><br/>AppState : pool, config,<br/>rate limiters, shutting_down"]
         mw["<b>middlewares/</b><br/>rate_limit (global + AuthRateLimit) · request_id"]
