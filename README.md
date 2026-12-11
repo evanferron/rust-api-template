@@ -106,6 +106,18 @@ avec la liste de toutes les erreurs.
 | Reverse proxy | `TRUST_PROXY=true` pour lire l'IP client dans `X-Forwarded-For` (uniquement si l'API n'est joignable que via le proxy) |
 | Docker | image multi-stage, utilisateur non root, `HEALTHCHECK` sur `/api/health/live`, migrations embarquées dans le binaire, appliquées au démarrage sous verrou PostgreSQL (plusieurs instances peuvent démarrer en même temps) |
 
+**Limites du rate limiting.** Les compteurs sont en mémoire, dans chaque processus :
+
+- **plusieurs instances** : chacune compte séparément, la limite réelle est multipliée par le nombre d'instances
+  (3 instances à `RATE_LIMIT_AUTH_RPM=10` → environ 30 tentatives de connexion par minute et par IP) ;
+- **redémarrage** : les compteurs repartent de zéro ;
+- **derrière un reverse proxy sans `TRUST_PROXY=true`** : toutes les requêtes semblent venir de l'IP du proxy,
+  tous les clients partagent alors le même quota (une poignée de connexions par minute bloque tout le monde).
+
+Avec une seule instance, c'est suffisant. Au-delà, déplacer la limite vers le reverse proxy ou l'API gateway
+(nginx, Traefik, ingress…) ou vers un stockage partagé (Redis) ; le middleware `common/middlewares/rate_limit.rs`
+reste alors utile comme seconde barrière par instance.
+
 ---
 
 ## Stack

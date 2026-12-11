@@ -1,4 +1,5 @@
-//! Rate limiting (en mémoire, via `governor`).
+//! Rate limiting (en mémoire, via `governor`) : les compteurs sont propres à chaque instance
+//! (voir « Limites du rate limiting » dans le README).
 //!
 //! Deux niveaux :
 //! - [`rate_limit`] : middleware global sur `/api`. Le client est identifié par son user id
