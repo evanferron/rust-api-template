@@ -44,6 +44,18 @@ Feature: Auth
             | code | VALIDATION_FAILED |
         And la réponse signale une erreur sur le champ "password"
 
+    # bcrypt tronquerait au-delà de 71 octets (ici 36 « é » = 72 octets)
+    Scenario: S'inscrire avec un mot de passe trop long échoue
+        When je m'enregistre avec:
+            | email      | valid@test.com                       |
+            | password   | éééééééééééééééééééééééééééééééééééé |
+            | first_name | Jane                                 |
+            | last_name  | Doe                                  |
+        Then le statut de la réponse est 422
+        And la réponse contient:
+            | code | VALIDATION_FAILED |
+        And la réponse signale une erreur sur le champ "password"
+
     Scenario: S'inscrire avec un email déjà utilisé échoue
         When je m'enregistre avec:
             | email      | duplicate@test.com |

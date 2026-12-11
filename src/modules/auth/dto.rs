@@ -18,13 +18,9 @@ pub struct RegisterRequest {
     #[validate(email(message = "Invalid email address"))]
     pub email: String,
 
-    /// Mot de passe en clair (haché côté service)
+    /// Mot de passe en clair (haché côté service) : 8 caractères minimum, 71 octets maximum
     #[schema(example = "S3cur3P@ssword")]
-    #[validate(length(
-        min = 8,
-        max = 100,
-        message = "Password must be between 8 and 100 characters"
-    ))]
+    #[validate(custom(function = "crate::common::password::validate_password"))]
     pub password: String,
 
     /// Prénom affiché

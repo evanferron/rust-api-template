@@ -303,7 +303,9 @@ tracing::info!(scripts = report.scripts, roles = report.roles, "Reference data s
 - un binaire annexe utilise `#[tokio::main]` ;
 - les migrations s'appliquent avec `api::db::run_migrations(&url).await` (nom du crate du projet).
 
-Le hachage de mot de passe passe par `common::password::hash_password(…).await`.
+Le hachage de mot de passe passe par `common::password::hash_password(…).await`. Il refuse les mots de passe
+de plus de 71 octets (bcrypt les tronquait sans prévenir) : valider les DTO avec `common::password::validate_password`.
+Un compte créé avec un mot de passe plus long ne peut plus se connecter et doit le réinitialiser.
 
 **Sondes.** `GET /api/health` est remplacé par `GET /api/health/live` (process vivant) et `GET /api/health/ready`
 (base joignable, 503 pendant l'arrêt). Mettre à jour Docker, l'orchestrateur et le monitoring.

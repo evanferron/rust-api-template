@@ -179,7 +179,9 @@ let file = std::fs::read(path).map_err(ApiError::internal)?; // 500 : cause logg
 - **Propriété** : vérifier dans le service (jamais dans le handler) et renvoyer `ErrorCode::Forbidden` :
   `ensure_owner` dans `post/service.rs`, `ensure_self` dans `user/service.rs`.
 - **Mots de passe** : `common::password::{hash_password, verify_password}` (bcrypt hors du runtime async,
-  coût réduit en debug). Ne pas appeler `bcrypt` directement.
+  coût réduit en debug). Ne pas appeler `bcrypt` directement. Tout nouveau mot de passe est validé par
+  `#[validate(custom(function = "crate::common::password::validate_password"))]` (8 caractères minimum,
+  71 octets maximum : bcrypt tronquerait au-delà).
 - **Rate limit strict** : ajouter `_: AuthRateLimit` en premier paramètre d'un handler sensible (limite par IP,
   `RATE_LIMIT_AUTH_RPM`) ; la limite globale (`RATE_LIMIT_RPM`) s'applique déjà à toute l'API.
 - **Validation** : DTO avec `#[derive(Validate)]` + `#[serde(deny_unknown_fields)]`, extrait via
