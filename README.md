@@ -104,7 +104,7 @@ avec la liste de toutes les erreurs.
 | Traçabilité | `x-request-id` repris s'il est fourni, sinon généré ; présent dans les logs, l'en-tête de réponse et les erreurs |
 | Rate limiting | `RATE_LIMIT_RPM` par utilisateur (ou IP si anonyme) sur toute l'API · `RATE_LIMIT_AUTH_RPM` par IP sur register / login / refresh · 429 avec `Retry-After` |
 | Reverse proxy | `TRUST_PROXY=true` pour lire l'IP client dans `X-Forwarded-For` (uniquement si l'API n'est joignable que via le proxy) |
-| Docker | image multi-stage, utilisateur non root, `HEALTHCHECK` sur `/api/health/live`, migrations embarquées dans le binaire |
+| Docker | image multi-stage, utilisateur non root, `HEALTHCHECK` sur `/api/health/live`, migrations embarquées dans le binaire, appliquées au démarrage sous verrou PostgreSQL (plusieurs instances peuvent démarrer en même temps) |
 
 ---
 
@@ -297,6 +297,7 @@ cargo llvm-cov --html                # idem avec rapport de couverture (ou .\scr
 | Unitaires | `#[cfg(test)] mod tests` dans chaque fichier |
 | Repository générique | `tests/repository.rs` (transactions annulées : aucune donnée persistée) |
 | Sondes de santé | `tests/health.rs` |
+| Migrations simultanées (plusieurs instances) | `tests/migrations.rs` |
 | E2E | `tests/features/*.feature` (Gherkin, en français) + `tests/steps/` (Cucumber), base réinitialisée à chaque scénario |
 
 Les tests appliquent eux-mêmes les migrations et utilisent le même router que la production (`build_app`).

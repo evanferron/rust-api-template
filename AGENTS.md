@@ -218,6 +218,7 @@ Ne jamais lire `std::env::var` ailleurs que dans `config.rs`.
 | Unitaires | `#[cfg(test)] mod tests` dans le fichier | non |
 | Repository | `tests/repository.rs` | transaction annulée (`test_conn()`), parallélisable |
 | Santé | `tests/health.rs` | router complet via `common::test_state()` |
+| Migrations | `tests/migrations.rs` | vidée (migrations parallèles, verrou consultatif) |
 
 Helpers partagés : `tests/common/mod.rs` (`get_test_app`, `test_state`, `test_pool`, `test_config`, `test_db_url`,
 `reset_db`). Un fichier de `tests/` qui n'en utilise qu'une partie déclare `#[allow(dead_code)] mod common;`.

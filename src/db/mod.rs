@@ -13,7 +13,7 @@ pub mod user;
 
 use diesel_async::pooled_connection::AsyncDieselConnectionManager;
 use diesel_async::pooled_connection::bb8::Pool;
-use diesel_async::{AsyncConnection, AsyncMigrationHarness, AsyncPgConnection};
+use diesel_async::{AsyncConnection, AsyncMigrationHarness, AsyncPgConnection, RunQueryDsl};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 
 use crate::config::DatabaseConfig;
@@ -57,17 +57,44 @@ pub async fn reset_database(database_url: &str) -> Result<(), BoxError> {
 
 /// Le harness de diesel_migrations est synchrone : il tourne dans un thread bloquant
 /// et pilote la connexion async via le runtime tokio courant.
+///
+/// Plusieurs instances peuvent démarrer en même temps (déploiement progressif, réplicas) :
+/// un verrou consultatif PostgreSQL ([`MIGRATION_LOCK_KEY`]) garantit qu'une seule applique
+/// les migrations ; les autres attendent, puis ne trouvent plus rien à appliquer.
 async fn with_harness<F>(database_url: &str, f: F) -> Result<(), BoxError>
 where
     F: FnOnce(&mut AsyncMigrationHarness<AsyncPgConnection>) -> Result<(), BoxError>
         + Send
         + 'static,
 {
-    let conn = AsyncPgConnection::establish(database_url).await?;
+    // Le verrou est tenu par sa propre connexion : il est relâché explicitement, ou par
+    // PostgreSQL à la fermeture de la connexion si le processus s'arrête en cours de route.
+    let mut lock_conn = AsyncPgConnection::establish(database_url).await?;
+    advisory_lock(&mut lock_conn, "pg_advisory_lock").await?;
 
-    tokio::task::spawn_blocking(move || {
-        let mut harness = AsyncMigrationHarness::new(conn);
-        f(&mut harness)
-    })
-    .await?
+    let result = async {
+        let conn = AsyncPgConnection::establish(database_url).await?;
+        tokio::task::spawn_blocking(move || {
+            let mut harness = AsyncMigrationHarness::new(conn);
+            f(&mut harness)
+        })
+        .await?
+    }
+    .await;
+
+    let unlocked = advisory_lock(&mut lock_conn, "pg_advisory_unlock").await;
+    result?; // l'erreur des migrations prime sur celle du déverrouillage
+    unlocked
+}
+
+/// Clé du verrou consultatif des migrations (valeur arbitraire, propre à l'application).
+const MIGRATION_LOCK_KEY: i64 = 0x6170_695f_6d69_6772; // "api_migr"
+
+/// Prend (`pg_advisory_lock`) ou relâche (`pg_advisory_unlock`) le verrou des migrations.
+async fn advisory_lock(conn: &mut AsyncPgConnection, function: &str) -> Result<(), BoxError> {
+    diesel::sql_query(format!("SELECT {function}($1)"))
+        .bind::<diesel::sql_types::BigInt, _>(MIGRATION_LOCK_KEY)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
