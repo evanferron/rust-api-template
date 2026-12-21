@@ -91,7 +91,7 @@ jobs:
       # Ignoré si le secret SONAR_TOKEN n'est pas configuré (ex: fork du template)
       - name: SonarCloud scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
